@@ -437,13 +437,13 @@ const targetHeightOf = (target, targetType) =>
 const distanceToObject = (position, target, targetType) => {
   const dx = Math.max(
     Math.abs(position.x - target.position.x) -
-      targetWidthOf(target, targetType) / 2,
+    targetWidthOf(target, targetType) / 2,
     0,
   );
 
   const dy = Math.max(
     Math.abs(position.y - target.position.y) -
-      targetHeightOf(target, targetType) / 2,
+    targetHeightOf(target, targetType) / 2,
     0,
   );
 
@@ -870,13 +870,13 @@ export default {
         // Характеристики добытчика есть только у рабочих
         ...(u.gatherer
           ? [
-              { label: "Добыча", value: `${u.gatherRate}/с` },
-              {
-                label: "Груз",
-                value: `${u.carryAmount} / ${u.carryCapacity}`,
-              },
-              { label: "Задание", value: gatherTaskLabel(state, u) },
-            ]
+            { label: "Добыча", value: `${u.gatherRate}/с` },
+            {
+              label: "Груз",
+              value: `${u.carryAmount} / ${u.carryCapacity}`,
+            },
+            { label: "Задание", value: gatherTaskLabel(state, u) },
+          ]
           : []),
       ]);
     },
@@ -1050,30 +1050,30 @@ export default {
 
     getGhost:
       (state, getters, rootState) =>
-      (world, type, group = rootState.game.buildGroup) => {
-        if (!world || !type) return null;
+        (world, type, group = rootState.game.buildGroup) => {
+          if (!world || !type) return null;
 
-        const c = snapToGrid(world, type);
-        const { width, height } = getBuildingDimensions(type);
+          const c = snapToGrid(world, type);
+          const { width, height } = getBuildingDimensions(type);
 
-        const cost = buildCostOf(state, group, type);
-        const stock = groupStockTotals(state.buildings, group);
-        const missing = missingResources(stock, cost);
-        const affordable = Object.keys(missing).length === 0;
-        const placeable = getters.canPlace(world, type);
+          const cost = buildCostOf(state, group, type);
+          const stock = groupStockTotals(state.buildings, group);
+          const missing = missingResources(stock, cost);
+          const affordable = Object.keys(missing).length === 0;
+          const placeable = getters.canPlace(world, type);
 
-        return {
-          ...c,
-          width,
-          height,
-          // Призрак краснеет и от занятого места, и от нехватки ресурсов
-          valid: placeable && affordable,
-          placeable,
-          affordable,
-          missing,
-          missingLabel: costLabel(missing),
-        };
-      },
+          return {
+            ...c,
+            width,
+            height,
+            // Призрак краснеет и от занятого места, и от нехватки ресурсов
+            valid: placeable && affordable,
+            placeable,
+            affordable,
+            missing,
+            missingLabel: costLabel(missing),
+          };
+        },
 
     // Пул ресурсов группы: сумма запаса всех её складов
     getGroupStock: (state) => (group) =>
@@ -1717,9 +1717,11 @@ export default {
         });
       });
     },
+
     updateFog: ({ state, commit }) => {
       commit("SET_FOG", calculateFog(state));
     },
+
     loadScenario: ({ state, commit, dispatch }, rawScenario) => {
       if (!rawScenario) return;
 
@@ -1740,14 +1742,16 @@ export default {
         root: true,
       });
 
-      // Размер карты и местность задаются до создания объектов:
-      // от них зависят границы мира, сетка поиска пути и места спавна
+      // Размер карты и местность задаются до создания объектов
       setMapTiles(scenario.tiles);
       fillTerrain(scenario.terrain);
 
       commit("CLEAR_MAP");
       commit("SET_GROUPS", scenario.groups);
       commit("SET_RELATIONS", scenario.relations);
+
+      // ✅ Инициализация статистики ПОСЛЕ установки групп
+      dispatch('stats/initStats', null, { root: true });
 
       // Создаём юнитов с новыми ID.
       scenario.units.forEach(({ x, y, group, movementType, type }) => {
@@ -1768,10 +1772,10 @@ export default {
         const orientedDefinition =
           type === "ship" && orientation === "horizontal"
             ? {
-                ...definition,
-                width: definition.height,
-                height: definition.width,
-              }
+              ...definition,
+              width: definition.height,
+              height: definition.width,
+            }
             : definition;
         const position = snapToGrid(
           {
@@ -1800,7 +1804,7 @@ export default {
         commit("ADD_MARKET", { x, y });
       });
 
-      // Стартовые ресурсы фракций лежат в их складах: что не влезло - отбрасываем
+      // Стартовые ресурсы фракций лежат в их складах
       scenario.groups.forEach((group) => {
         commit("CREDIT_GROUP_RESOURCES", {
           group: group.id,
@@ -1808,8 +1812,7 @@ export default {
         });
       });
 
-      // Победа считается только по фракциям, которые есть на карте:
-      // карта с одной фракцией не заканчивается сразу после старта
+      // Победа считается только по фракциям, которые есть на карте
       commit("SET_ACTIVE_GROUPS", [
         ...new Set([
           ...state.units.map((item) => item.group),
@@ -1998,9 +2001,7 @@ export default {
     moveUnits: ({ state, commit, rootState, dispatch }, dt) => {
       if (rootState.game.isGameOver) return;
       const R = UNIT_RADIUS;
-      // Препятствия кадра: постройки, объекты ресурсов и рынки
       const B = collectObstacles(state);
-      // Бюджет поиска путей на кадр: массовый приказ не подвешивает игру
       let pathBudget = PATH_REQUESTS_PER_FRAME;
 
       const getAttackTarget = (u) => {
@@ -2016,10 +2017,8 @@ export default {
       };
 
       state.units.forEach((u) => {
-        // Отсчёт задержки перед повторным поиском пути
         u.repathTimer = Math.max(0, (u.repathTimer || 0) - dt);
 
-        // Путь по приказу считается с бюджетом на кадр
         if (u.pathPending) {
           if (pathBudget <= 0) return;
 
@@ -2032,7 +2031,6 @@ export default {
           u.moveTimer = 0;
           u.waypointIndex = -1;
 
-          // Путь не нашёлся: цель недостижима, приказ снимаем
           if (u.path.length === 0) {
             u.target = null;
             u.targetQueue = [];
@@ -2093,12 +2091,10 @@ export default {
           }
         }
 
-        // Добыча: рабочий идёт к объекту, копает и относит груз на склад
         if (u.gatherer && (u.gatherTarget || u.forceDeliver)) {
           const { resource, deliver } = gatherPhaseOf(state, u);
 
           if (deliver) {
-            // Нечего нести: объект выработан, рабочий освобождается
             if (u.carryAmount <= 0) {
               clearGather(u);
               return;
@@ -2106,8 +2102,6 @@ export default {
 
             const depot = findGatherDepot(state, u);
 
-            // Свободного склада нет: рабочий ждёт на месте с грузом.
-            // Маршрут сбрасываем, иначе на карте висит траектория движения
             if (!depot) {
               u.path = [];
               u.pathIndex = 0;
@@ -2119,7 +2113,6 @@ export default {
               return;
             }
 
-            // Смена склада: сторона у склада и путь пересчитываются заново
             if (u.gatherDepotId !== depot.id) {
               u.gatherDepotId = depot.id;
               u.gatherDepotSlot = null;
@@ -2132,12 +2125,11 @@ export default {
             if (
               distanceToObject(u.position, depot, "building") <= GATHER_RANGE
             ) {
-              // Разгружаемся: склад принимает столько, сколько в нём есть места
               const free = (depot.capacity ?? 0) - storedTotal(depot);
               const accepted = Math.max(0, Math.min(u.carryAmount, free));
 
               if (accepted > 0) {
-                commit("DEPOSIT_RESOURCE", {
+                dispatch("depositResource", {
                   buildingId: depot.id,
                   kind: u.carryKind,
                   amount: accepted,
@@ -2146,15 +2138,12 @@ export default {
                 u.carryAmount -= accepted;
               }
 
-              // Стоим у склада: маршрут к нему больше не нужен,
-              // иначе на карте остаётся висеть траектория
               u.path = [];
               u.pathIndex = 0;
               u.target = null;
               u.moveTimer = 0;
               u.waypointIndex = -1;
 
-              // Груз сдан: возвращаемся к объекту, пока в нём что-то осталось
               if (u.carryAmount <= 0) {
                 u.carryKind = null;
                 u.forceDeliver = false;
@@ -2164,8 +2153,6 @@ export default {
 
                 if (!resource || resource.amount <= 0) clearGather(u);
               } else {
-                // Склад принял только часть груза: следующую поездку
-                // планируем заново, на ближайший склад со свободным местом
                 u.gatherDepotId = null;
                 u.gatherDepotSlot = null;
                 u.repathTimer = 0;
@@ -2174,14 +2161,12 @@ export default {
               return;
             }
 
-            // Идём к складу - дальше работает общий код движения
             if (!u.target || !u.path || u.path.length === 0) {
               plotGatherPath(u, depot, "building", B, state);
             }
           } else if (
             distanceToObject(u.position, resource, "resource") <= GATHER_RANGE
           ) {
-            // На месте у объекта: рабочий стоит и добывает
             u.path = [];
             u.pathIndex = 0;
             u.target = null;
@@ -2189,7 +2174,6 @@ export default {
             const interval = 1 / Math.max(0.1, u.gatherRate || 1);
             u.gatherTimer += dt;
 
-            // Накопленное время даёт по одной единице ресурса
             while (
               u.gatherTimer >= interval &&
               resource.amount > 0 &&
@@ -2212,7 +2196,6 @@ export default {
 
             return;
           } else if (!u.target || !u.path || u.path.length === 0) {
-            // Ещё не дошли до объекта — держим путь к нему
             plotGatherPath(u, resource, "resource", B, state);
           }
         }
@@ -2294,7 +2277,6 @@ export default {
 
           const needsPath = !u.target || !u.path || u.path.length === 0;
 
-          // Путь к цели атаки: каждый юнит занимает свою сторону цели
           if (needsPath && u.repathTimer <= 0) {
             const attackers = state.units.filter(
               (other) =>
@@ -2317,7 +2299,6 @@ export default {
             u.pathIndex = 0;
             u.attackSlot = slot;
             u.target = path.length > 0 ? path[path.length - 1] : null;
-            // Цель недостижима — не ищем путь заново каждый кадр
             u.repathTimer = path.length > 0 ? 0 : REPATH_DELAY;
           }
         }
@@ -2360,7 +2341,6 @@ export default {
           }
         }
 
-        // Следим за прогрессом: юнит должен приближаться к очередной точке
         const waypoint = u.path[u.pathIndex];
 
         if (waypoint) {
@@ -2376,14 +2356,11 @@ export default {
           u.waypointIndex = u.pathIndex;
           u.waypointDistance = distance;
 
-          // Дошли до следующей точки пути - юнит действительно двигается
           if (waypointChanged && u.pathIndex > 0) u.stuckCount = 0;
 
           u.moveTimer = progressed ? 0 : u.moveTimer + dt;
         }
 
-        // Застрял: путь не продвигается. Пробуем перепроложить маршрут,
-        // а когда попытки кончились - снимаем приказ совсем
         if (u.moveTimer > STUCK_TIMEOUT) {
           u.moveTimer = 0;
           u.waypointIndex = -1;
@@ -2409,7 +2386,6 @@ export default {
 
         if (u.pathIndex >= u.path.length) {
           if (u.targetQueue.length > 0) {
-            // Следующую точку маршрута считаем в бюджете следующего кадра
             u.target = u.targetQueue.shift();
             u.path = [];
             u.pathIndex = 0;
@@ -2439,22 +2415,16 @@ export default {
 
       if (rootState.game.isGameOver) return;
 
-      // Юниты не должны слипаться в одну точку — расталкиваем пересекающиеся пары
       separateUnits(state.units, collectObstacles(state));
       dispatch("updateFog");
     },
 
-    // Спавн юнита в казарме: тип выбирается в панели, оплата - из пула группы.
-    // Порядок важен: место и ресурсы проверяются до списания,
-    // поэтому неудачный спавн ничего не стоит
     spawnUnit: ({ state, commit, dispatch }, payload) => {
-      // Совместимость с прежним вызовом spawnUnit(buildingId)
       const { buildingId, unitType = UNIT_TYPES.SWORDSMAN.type } =
         typeof payload === "string" ? { buildingId: payload } : (payload ?? {});
 
       const building = state.buildings.find((item) => item.id === buildingId);
 
-      // Спавнить могут только казармы
       if (!building || building.type !== "barrack") return;
 
       const definition = unitTypeByType(unitType);
@@ -2466,13 +2436,11 @@ export default {
         state.units,
       );
 
-      // Рядом нет свободного места: ресурсы не тратим
       if (!position) return;
 
       const cost = definition.cost ?? {};
       const stock = groupStockTotals(state.buildings, building.group);
 
-      // Не хватает ресурсов: юнит не появляется
       if (!canAfford(stock, cost)) return;
 
       commit("SPEND_RESOURCES", {
@@ -2489,15 +2457,12 @@ export default {
       dispatch("updateFog");
     },
 
-    // Ручной приказ рабочим: отвезти на склад даже неполный груз.
-    // Задание добычи сохраняется: после разгрузки рабочий вернётся к объекту
     sendToDepot: ({ state }, unitIds) => {
       if (!Array.isArray(unitIds) || unitIds.length === 0) return;
 
       unitIds.forEach((id) => {
         const u = state.units.find((unit) => unit.id === id);
 
-        // Возить на склад умеют только рабочие и только если есть что везти
         if (!u || !u.gatherer || u.carryAmount <= 0) return;
 
         u.forceDeliver = true;
@@ -2547,13 +2512,10 @@ export default {
         targetGold: 1000,
       };
 
-      // Экономический режим допускает победу даже при одной фракции.
-      // В остальных режимах одна фракция на карте не означает победу.
       if (condition.type !== "economy" && state.activeGroups.length <= 1) {
         return;
       }
 
-      // Победа по накоплению золота.
       if (condition.type === "economy") {
         const goldKind = RESOURCE_KINDS.find(
           (kind) =>
