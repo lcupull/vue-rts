@@ -854,8 +854,8 @@ export default {
       state.resources.find((item) => item.id === id) || null,
     getTerrainAt:
       () =>
-      ({ x, y }) =>
-        getTerrainAt(x, y),
+        ({ x, y }) =>
+          getTerrainAt(x, y),
 
     getStats: (state) => (unitIds) => {
       const units = state.units.filter((u) => unitIds.includes(u.id));
@@ -1145,35 +1145,35 @@ export default {
 
     getMoveSlots:
       (state) =>
-      ({ unitIds, target }) => {
-        if (unitIds.length === 0) return [];
-        const sorted = [...unitIds].sort((a, b) => {
-          const ua = state.units.find((u) => u.id === a);
-          const ub = state.units.find((u) => u.id === b);
-          const da = Math.hypot(
-            ua.position.x - target.x,
-            ua.position.y - target.y,
-          );
-          const db = Math.hypot(
-            ub.position.x - target.x,
-            ub.position.y - target.y,
-          );
-          return da - db;
-        });
-        const slots = computeFormationSlots(target, sorted.length);
-        // Ресурсы такие же препятствия, как постройки: точки формации их обходят
-        const obstacles = collectObstacles(state);
+        ({ unitIds, target }) => {
+          if (unitIds.length === 0) return [];
+          const sorted = [...unitIds].sort((a, b) => {
+            const ua = state.units.find((u) => u.id === a);
+            const ub = state.units.find((u) => u.id === b);
+            const da = Math.hypot(
+              ua.position.x - target.x,
+              ua.position.y - target.y,
+            );
+            const db = Math.hypot(
+              ub.position.x - target.x,
+              ub.position.y - target.y,
+            );
+            return da - db;
+          });
+          const slots = computeFormationSlots(target, sorted.length);
+          // Ресурсы такие же препятствия, как постройки: точки формации их обходят
+          const obstacles = collectObstacles(state);
 
-        return sorted.map((id, i) => {
-          const s = resolveCollisions(
-            slots[i].x,
-            slots[i].y,
-            UNIT_RADIUS,
-            obstacles,
-          );
-          return { id, target: { x: clamp(s.x), y: clamp(s.y) } };
-        });
-      },
+          return sorted.map((id, i) => {
+            const s = resolveCollisions(
+              slots[i].x,
+              slots[i].y,
+              UNIT_RADIUS,
+              obstacles,
+            );
+            return { id, target: { x: clamp(s.x), y: clamp(s.y) } };
+          });
+        },
 
     getPathSegments: () => (unit) => {
       const segments = [];
@@ -1317,7 +1317,7 @@ export default {
       });
     },
 
-    APPLY_DAMAGE: (state, { id, amount, time }) => {
+    APPLY_DAMAGE: (state, { id, amount, time, attackerGroup }) => {
       const target =
         state.units.find((u) => u.id === id) ||
         state.buildings.find((b) => b.id === id);
@@ -1326,21 +1326,13 @@ export default {
 
       target.hp = Math.max(0, target.hp - amount);
       target.damagedAt = time;
+
+      if (attackerGroup) target.lastAttackerGroup = attackerGroup;
     },
 
     REMOVE_DESTROYED: (state) => {
-      const aliveUnits = state.units.filter((unit) => unit.hp > 0);
-      const aliveBuildings = state.buildings.filter(
-        (building) => building.hp > 0,
-      );
-
-      if (aliveUnits.length !== state.units.length) {
-        state.units = aliveUnits;
-      }
-
-      if (aliveBuildings.length !== state.buildings.length) {
-        state.buildings = aliveBuildings;
-      }
+      state.units = state.units.filter((unit) => unit.hp > 0);
+      state.buildings = state.buildings.filter((building) => building.hp > 0);
     },
 
     SELF_DESTRUCT: (state, unitIds) => {
@@ -1634,9 +1626,82 @@ export default {
     SET_FOG(state, fog) {
       state.fog = fog;
     },
+
+    SET_NEXT_IDS(state, { nextUnitId: nui, nextBuildingId: nbi, nextResourceId: nri, nextMarketId: nmi }) {
+      nextUnitId = nui;
+      nextBuildingId = nbi;
+      nextResourceId = nri;
+      nextMarketId = nmi;
+    },
+
+    // Прямая загрузка юнита с готовыми координатами
+    LOAD_UNIT: (state, unitData) => {
+      state.units.push(unitData);
+    },
+
+    // Прямая загрузка здания с готовыми координатами
+    LOAD_BUILDING: (state, buildingData) => {
+      state.buildings.push(buildingData);
+    },
+
+    // Прямая загрузка ресурса с готовыми координатами
+    LOAD_RESOURCE: (state, resourceData) => {
+      state.resources.push(resourceData);
+    },
+
+    // Прямая загрузка рынка с готовыми координатами
+    LOAD_MARKET: (state, marketData) => {
+      state.markets.push(marketData);
+    },
   },
 
   actions: {
+    // Обёртка для разгрузки ресурса с записью статистики
+    depositResource: ({ state, commit }, { buildingId, kind, amount }) => {
+      const building = state.buildings.find((item) => item.id === buildingId);
+      if (!building || !building.storage) return;
+
+      commit('DEPOSIT_RESOURCE', { buildingId, kind, amount });
+
+      commit(
+        'stats/RESOURCE_COLLECTED',
+        { groupId: building.group, kind, amount },
+        { root: true },
+      );
+    },
+
+    // Обёртка для удаления уничтоженных с записью статистики потерь
+    removeDestroyed: ({ state, commit, dispatch }) => {
+      const destroyedUnits = state.units.filter((unit) => unit.hp <= 0);
+      const destroyedBuildings = state.buildings.filter(
+        (building) => building.hp <= 0,
+      );
+
+      destroyedUnits.forEach((unit) => {
+        dispatch(
+          'stats/recordUnitDestroyed',
+          {
+            attackerGroupId: unit.lastAttackerGroup ?? null,
+            victimGroupId: unit.group,
+          },
+          { root: true },
+        );
+      });
+
+      destroyedBuildings.forEach((building) => {
+        dispatch(
+          'stats/recordBuildingDestroyed',
+          {
+            attackerGroupId: building.lastAttackerGroup ?? null,
+            victimGroupId: building.group,
+          },
+          { root: true },
+        );
+      });
+
+      commit('REMOVE_DESTROYED');
+    },
+
     projectToScreen: ({ state, rootState, commit }) => {
       const { viewport, camera } = rootState.game;
       state.units.forEach((u) => {
@@ -2203,8 +2268,9 @@ export default {
           );
 
           const distance = Math.hypot(dx, dy);
+          const unitAttackRange = u.attackRange ?? ATTACK_RANGE;
 
-          if (distance <= ATTACK_RANGE) {
+          if (distance <= unitAttackRange) {
             u.target = null;
             u.path = [];
             u.pathIndex = 0;
@@ -2217,6 +2283,7 @@ export default {
                 id: target.id,
                 amount: u.strength,
                 time: Date.now(),
+                attackerGroup: u.group,
               });
 
               u.attackTimer -= attackInterval;
@@ -2356,9 +2423,9 @@ export default {
         }
       });
 
-      commit("REMOVE_DESTROYED");
 
-      // Выработанный объект мог быть выбран - снимаем выбор
+      dispatch("removeDestroyed");
+
       const selectedResourceId = rootState.game.selectedResourceId;
       const stillExists =
         !selectedResourceId ||
@@ -2462,17 +2529,16 @@ export default {
       if (existingIds.length === 0) return;
 
       commit("SELF_DESTRUCT", existingIds);
-      commit("REMOVE_DESTROYED");
+      dispatch("removeDestroyed");
 
       dispatch("updateFog");
 
-      // Сбрасываем выделение после удаления юнитов
       commit("game/SET_SELECTED", [], { root: true });
 
       dispatch("checkGameResult");
     },
 
-    checkGameResult: ({ state, rootState, commit }) => {
+    checkGameResult: ({ state, rootState, commit, dispatch }) => {
       if (rootState.game.isGameOver) return;
       if (rootState.game.mode === "editor") return;
 
@@ -2514,20 +2580,24 @@ export default {
             },
             { root: true },
           );
+
+          try {
+            dispatch("stats/endSession", null, { root: true });
+          } catch (e) {
+            console.warn('Stats endSession failed:', e);
+          }
         }
 
         return;
       }
 
-      // Для уничтожения проверяем только юнитов.
-      // Для разгрома проверяем и юнитов, и здания.
       const aliveGroups = new Set(
         condition.type === "elimination"
           ? state.units.map((unit) => unit.group)
           : [
-              ...state.units.map((unit) => unit.group),
-              ...state.buildings.map((building) => building.group),
-            ],
+            ...state.units.map((unit) => unit.group),
+            ...state.buildings.map((building) => building.group),
+          ],
       );
 
       const alive = state.activeGroups.filter((group) =>
@@ -2544,7 +2614,13 @@ export default {
           },
           { root: true },
         );
+
+        try {
+          dispatch("stats/endSession", null, { root: true });
+        } catch (e) {
+          console.warn('Stats endSession failed:', e);
+        }
       }
     },
-  },
-};
+  }
+}
