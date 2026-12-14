@@ -7,6 +7,7 @@ import {
   TERRAIN_TYPES,
   UNIT_RADIUS,
   UNIT_TYPES,
+  MARKET_DEFINITION,
 } from "@/config/game";
 import {
   createEmptyScenario,
@@ -52,7 +53,7 @@ const isOccupiedCell = (mapState, column, row) => {
     y: origin.y + GRID_STEP / 2,
   };
 
-  return [...mapState.buildings, ...mapState.resources].some((item) => {
+  return [...mapState.buildings, ...mapState.resources, ...mapState.markets].some((item) => {
     const width = item.width ?? item.size;
     const height = item.height ?? item.size;
 
@@ -81,6 +82,9 @@ const objectAt = (mapState, world, unitRadius) => {
   const resource = mapState.resources.find(covers);
   if (resource) return { kind: "resource", id: resource.id };
 
+  const market = mapState.markets.find(covers);
+  if (market) return { kind: "market", id: market.id };
+
   const unit = mapState.units.find(
     (item) =>
       Math.hypot(item.position.x - world.x, item.position.y - world.y) <=
@@ -108,7 +112,9 @@ const buildingDefinition = (type) =>
   BUILDING_TYPES.find((item) => item.type === type) ?? BUILDING_TYPES[0];
 
 const resourceDefinition = (type) =>
-  RESOURCE_TYPES.find((item) => item.type === type) ?? RESOURCE_TYPES[0];
+  type === MARKET_DEFINITION.type
+    ? MARKET_DEFINITION
+    : RESOURCE_TYPES.find((item) => item.type === type) ?? RESOURCE_TYPES[0];
 
 const unitDefinition = (type) =>
   UNIT_TYPES[String(type).toUpperCase()] ?? UNIT_TYPES.SWORDSMAN;
@@ -440,6 +446,18 @@ export default {
         const definition = getters.currentResource;
         const cell = worldToCell(world.x, world.y);
 
+        if (definition.type === MARKET_DEFINITION.type) {
+          commit(
+            "map/ADD_MARKET",
+            {
+              x: cell.column - getMapTiles() / 2,
+              y: cell.row - getMapTiles() / 2,
+            },
+            { root: true },
+          );
+          return;
+        }
+
         // Сценарий хранит объекты в координатах от центра карты
         commit(
           "map/ADD_RESOURCE",
@@ -466,6 +484,7 @@ export default {
         unit: "map/REMOVE_UNIT",
         building: "map/REMOVE_BUILDING",
         resource: "map/REMOVE_RESOURCE",
+        market: "map/REMOVE_MARKET",
       };
 
       commit(mutations[found.kind], found.id, { root: true });

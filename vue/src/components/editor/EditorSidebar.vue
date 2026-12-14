@@ -22,7 +22,7 @@
     </div>
 
     <div class="editor-sidebar__section">
-      <div class="editor-sidebar__title">Фракции и стартовые ресурсы</div>
+      <div class="editor-sidebar__title">Нации и стартовые ресурсы</div>
       <div class="editor-sidebar__section">
         <div class="editor-sidebar__title">Условие победы</div>
 

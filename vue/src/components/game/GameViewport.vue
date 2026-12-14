@@ -36,6 +36,7 @@
 
     <BuildPanel />
     <StatsPanel />
+    <MarketDialog />
 
     <!-- Рамка выделения — рисуется поверх всего в экранных координатах -->
     <div
@@ -156,6 +157,7 @@ import { useStore } from "vuex";
 import GameWorld from "./GameWorld.vue";
 import BuildPanel from "./BuildPanel.vue";
 import StatsPanel from "./StatsPanel.vue";
+import MarketDialog from "./MarketDialog.vue";
 import HealthBar from "./HealthBar.vue";
 import { useGameLoop } from "@/composables/useGameLoop";
 import { Z_INDEX, HEALTH_BAR, GRID_STEP } from "@/config/game";

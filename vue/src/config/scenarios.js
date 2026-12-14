@@ -36,6 +36,7 @@ const building = (type, x, y, group, orientation = 'vertical') => ({
 });
 
 const resource = (type, x, y) => ({ type, x, y });
+const market = (x, y) => ({ x, y });
 
 // Стартовый запас фракции: помещается в один склад (500 единиц)
 const START_STOCK = { wood: 200, stone: 120, ore: 60, gold: 20 };
@@ -43,7 +44,7 @@ const START_STOCK = { wood: 200, stone: 120, ore: 60, gold: 20 };
 export const SCENARIOS = [
   {
     id: "three_factions",
-    name: "Столкновение трёх групп",
+    name: "Столкновение трёх наций",
     tiles: 30,
     terrain: LAKE_TERRAIN,
     groups: [
@@ -115,6 +116,7 @@ export const SCENARIOS = [
       resource("ore", -3, 9),
       resource("gold", 0, 10),
     ],
+    markets: [market(3, 10)],
   },
 
   {
@@ -170,6 +172,7 @@ export const SCENARIOS = [
       resource("ore", 3, -9),
       resource("gold", 12, -3),
     ],
+    markets: [market(3, 10)],
   },
 ];
 

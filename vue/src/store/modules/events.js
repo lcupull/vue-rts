@@ -19,7 +19,7 @@ const markApplied = (id) => {
   }
 };
 
-const findTargetAtPosition = (world, units, buildings, resources) => {
+const findTargetAtPosition = (world, units, buildings, resources, markets = []) => {
   // Небольшой запас к радиусу: модель юнита маленькая, клик не должен быть снайперским
   const CLICK_PADDING = 3;
 
@@ -43,6 +43,18 @@ const findTargetAtPosition = (world, units, buildings, resources) => {
 
   if (building) return { ...building, targetType: "building" };
 
+  const market = markets.find((item) => {
+    const width = item.width ?? item.size;
+    const height = item.height ?? item.size;
+
+    return (
+      Math.abs(world.x - item.position.x) <= width / 2 &&
+      Math.abs(world.y - item.position.y) <= height / 2
+    );
+  });
+
+  if (market) return { ...market, targetType: "market" };
+
   // Объекты с ресурсами — цель для добычи рабочих
   const resource = resources.find((r) => {
     const width = r.width ?? r.size;
@@ -59,11 +71,11 @@ const findTargetAtPosition = (world, units, buildings, resources) => {
   return null;
 };
 
-const canAttackTarget = (unit, target) => {
-  // Объекты с ресурсами не атакуются: на них работают рабочие
-  if (target.targetType === "resource") return false;
+const canAttackTarget = (unit, target, relation) => {
+  // Ресурсы добывают, а рынок служит только для обмена.
+  if (["resource", "market"].includes(target.targetType)) return false;
 
-  if (unit.group === target.group) return false;
+  if (unit.group === target.group || relation !== "enemy") return false;
 
   const targetMovementType =
     target.targetType === "unit"
@@ -119,6 +131,7 @@ export default {
             EVENT_TYPE.BUILD_BUILDING,
             EVENT_TYPE.SPAWN_UNIT,
             EVENT_TYPE.GATHER_RESOURCE,
+            EVENT_TYPE.MARKET_TARGET,
           ].includes(event.type)
         ) {
           return;
@@ -176,6 +189,13 @@ export default {
             { root: true },
           );
 
+          return;
+        }
+
+        if (event.type === EVENT_TYPE.MARKET_TARGET) {
+          const { unitIds, marketId } = event.payload;
+
+          commit("map/SET_MARKET_TARGET", { unitIds, marketId }, { root: true });
           return;
         }
 
@@ -403,7 +423,28 @@ export default {
         rootState.map.units,
         rootState.map.buildings,
         rootState.map.resources,
+        rootState.map.markets,
       );
+
+      if (targetObject?.targetType === "market") {
+        const visitors = rootState.map.units.filter(
+          (unit) =>
+            unitIds.includes(unit.id) &&
+            unit.group === rootState.game.buildGroup,
+        );
+
+        if (visitors.length > 0) {
+          dispatch("pushEvent", {
+            type: EVENT_TYPE.MARKET_TARGET,
+            payload: {
+              unitIds: visitors.map((unit) => unit.id),
+              marketId: targetObject.id,
+            },
+          });
+        }
+
+        return;
+      }
 
       // ПКМ по объекту с ресурсами: рабочие из выделения начинают добычу
       if (targetObject && targetObject.targetType === "resource") {
@@ -426,7 +467,12 @@ export default {
       if (targetObject) {
         const compatibleUnits = rootState.map.units.filter(
           (unit) =>
-            unitIds.includes(unit.id) && canAttackTarget(unit, targetObject),
+            unitIds.includes(unit.id) &&
+            canAttackTarget(
+              unit,
+              targetObject,
+              rootGetters["map/getRelation"](unit.group, targetObject.group),
+            ),
         );
 
         if (compatibleUnits.length > 0) {

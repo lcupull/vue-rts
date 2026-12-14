@@ -32,7 +32,7 @@
 
     <div class="start-dialog__field">
       <span class="start-dialog__label">
-        Фракций на карте (от 2 до 5)
+        Наций на карте (от 2 до 5)
       </span>
       <div class="start-dialog__row">
         <button
@@ -71,7 +71,7 @@ import {
 
 const emit = defineEmits(["create", "cancel"]);
 
-// Фракций на карте: от двух до пяти
+// Наций на карте: от двух до пяти
 const FACTION_COUNTS = [2, 3, 4, 5];
 
 const name = ref("Новая карта");

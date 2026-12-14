@@ -11,6 +11,7 @@ import {
   GROUP_LIST,
   MOVEMENT_TYPES,
   RESOURCE_KINDS,
+  MARKET_DEFINITION,
   resourceTypeById,
   resourceKindById,
 } from "@/config/game";
@@ -18,7 +19,7 @@ import { getMapSize, setMapTiles } from "@/utils/worldConfig";
 import { fillTerrain } from "@/utils/terrainGrid";
 import { getTerrainAt } from "@/utils/terrain";
 import { buildPath, buildAttackPath, ATTACK_SLOTS } from "@/utils/pathfinding";
-import { normalizeScenario } from "@/utils/scenario";
+import { defaultRelations, normalizeScenario } from "@/utils/scenario";
 import {
   emptyStock,
   groupStockTotals,
@@ -64,6 +65,7 @@ const groupLabelOf = (groups, id) =>
 let nextUnitId = 1;
 let nextBuildingId = 1;
 let nextResourceId = 1;
+let nextMarketId = 1;
 
 const unit = (
   tileX,
@@ -83,6 +85,8 @@ const unit = (
   attackTarget: null,
   attackSlot: null,
   attackTimer: 0,
+  marketTarget: null,
+  marketSlot: null,
   // Добыча: объект, на котором работает рабочий, занятая сторона объекта,
   // накопленное время до следующей единицы и груз в руках
   gatherTarget: null,
@@ -148,6 +152,24 @@ const resource = (tileX, tileY, definition) => {
   };
 };
 
+const market = (tileX, tileY) => {
+  const width = MARKET_DEFINITION.size * GRID_STEP;
+  const position = snapToGrid(
+    { x: tileX * GRID_STEP, y: tileY * GRID_STEP },
+    MARKET_DEFINITION,
+  );
+
+  return {
+    id: "m" + nextMarketId++,
+    type: MARKET_DEFINITION.type,
+    label: MARKET_DEFINITION.label,
+    position,
+    size: width,
+    width,
+    height: width,
+  };
+};
+
 // Сколько единиц ресурсов уже лежит на складе
 const storedTotal = (building) =>
   RESOURCE_KINDS.reduce(
@@ -169,8 +191,12 @@ const buildCostOf = (state, group, definition) => {
   return definition.cost ?? {};
 };
 
-// Препятствия для движения, спавна и стройки: постройки и объекты ресурсов
-const collectObstacles = (state) => [...state.buildings, ...state.resources];
+// Препятствия для движения, спавна и стройки: постройки, ресурсы и рынки
+const collectObstacles = (state) => [
+  ...state.buildings,
+  ...state.resources,
+  ...state.markets,
+];
 
 const computeFormationSlots = (center, count) => {
   const SPACING = UNIT_RADIUS * 2 + 6;
@@ -295,7 +321,8 @@ const pushUnit = (unit, dx, dy, buildings) => {
 };
 
 // Юнит занят делом (идёт, атакует или добывает): его не должны тормозить стоящие
-const isBusy = (u) => Boolean(u.target || u.attackTarget || u.gatherTarget);
+const isBusy = (u) =>
+  Boolean(u.target || u.attackTarget || u.gatherTarget || u.marketTarget);
 
 // Расталкивание пары: расходится в основном тот, кто стоит без дела,
 // поэтому идущий отряд не дёргается
@@ -662,6 +689,7 @@ const calculateFog = (state) => {
     const discoveredResources = {
       ...(previousFog.discoveredResources ?? {}),
     };
+    const discoveredMarkets = { ...(previousFog.discoveredMarkets ?? {}) };
 
     // Проверяем, какие ранее обнаруженные здания снова попали в обзор.
     // Если здания больше нет, удаляем его из памяти.
@@ -701,6 +729,14 @@ const calculateFog = (state) => {
       }
     }
 
+    for (const [id, remembered] of Object.entries(discoveredMarkets)) {
+      if (!isPositionVisible(visible, remembered.position)) continue;
+
+      const current = state.markets.find((item) => String(item.id) === id);
+      if (!current) delete discoveredMarkets[id];
+      else discoveredMarkets[id] = { ...current, position: { ...current.position } };
+    }
+
     // Запоминаем здания, которые сейчас видны.
     for (const building of state.buildings) {
       if (!isPositionVisible(visible, building.position)) continue;
@@ -722,6 +758,15 @@ const calculateFog = (state) => {
       };
     }
 
+    for (const item of state.markets) {
+      if (!isPositionVisible(visible, item.position)) continue;
+
+      discoveredMarkets[String(item.id)] = {
+        ...item,
+        position: { ...item.position },
+      };
+    }
+
     const previousExplored = previousFog.explored ?? {};
 
     fog[groupId] = {
@@ -732,6 +777,7 @@ const calculateFog = (state) => {
       },
       discoveredBuildings,
       discoveredResources,
+      discoveredMarkets,
     };
   }
 
@@ -770,11 +816,13 @@ export default {
       ].map(([x, y]) => unit(x, y, "group3")),
     ],
     buildings: [],
+    markets: [],
     // Объекты с ресурсами: лес, камень, руда, золото
     resources: [],
     // Фракции текущего сценария: id, подпись, цвет и стартовые ресурсы.
     // До загрузки сценария это стандартный набор из конфигурации
     groups: GROUP_LIST.map((group) => ({ ...group, resources: {} })),
+    relations: defaultRelations(GROUP_LIST),
     // Фракции, у которых на старте были объекты: по ним считается победа
     activeGroups: [],
     fog: {},
@@ -784,8 +832,22 @@ export default {
     getUnitById: (state) => (id) => state.units.find((u) => u.id === id),
     getBuildings: (state) => state.buildings,
     getResources: (state) => state.resources,
+    getMarkets: (state) => state.markets,
+    getMarketById: (state) => (id) =>
+      state.markets.find((item) => item.id === id) ?? null,
     // Фракции сценария: ими пользуются панели и цвета юнитов
     getGroups: (state) => state.groups,
+    getRelations: (state) => state.relations,
+    getRelation: (state) => (firstId, secondId) =>
+      firstId === secondId
+        ? "ally"
+        : state.relations?.[firstId]?.[secondId] ?? "enemy",
+    getNationStrength: (state) => (groupId) =>
+      state.units.reduce(
+        (total, unit) =>
+          unit.group === groupId && unit.hp > 0 ? total + unit.strength : total,
+        0,
+      ),
     groupInfo: (state) => (id) =>
       state.groups.find((group) => group.id === id) || GROUP_LIST[0],
     getResourceById: (state) => (id) =>
@@ -799,7 +861,7 @@ export default {
       const units = state.units.filter((u) => unitIds.includes(u.id));
       if (units.length === 0) return [];
       return units.map((u) => [
-        { label: "Группа", value: groupLabelOf(state.groups, u.group) },
+        { label: "Нация", value: groupLabelOf(state.groups, u.group) },
         { label: "Тип", value: u.label },
         { label: "Здоровье", value: `${u.hp} / ${u.maxHp}` },
         { label: "Сила", value: u.strength },
@@ -859,7 +921,7 @@ export default {
         ),
         groups: groupUnits(
           (u) => u.group,
-          (u) => groupById(u.group).label,
+          (u) => groupLabelOf(state.groups, u.group),
         ),
         totalHp: units.reduce((sum, u) => sum + u.hp, 0),
         totalMaxHp: units.reduce((sum, u) => sum + u.maxHp, 0),
@@ -884,7 +946,7 @@ export default {
       if (!b) return null;
 
       const rows = [
-        { label: "Группа", value: groupLabelOf(state.groups, b.group) },
+        { label: "Нация", value: groupLabelOf(state.groups, b.group) },
         { label: "Здоровье", value: `${b.hp} / ${b.maxHp}` },
       ];
 
@@ -1168,6 +1230,8 @@ export default {
         stopGather(u);
 
         u.attackTarget = { id: targetId, type: targetType };
+        u.marketTarget = null;
+        u.marketSlot = null;
         u.attackTimer = 0;
         // Сторона цели будет выбрана при первом поиске пути с учётом занятых сторон
         u.attackSlot = null;
@@ -1196,6 +1260,8 @@ export default {
         }
 
         u.gatherTarget = { id: resourceId };
+        u.marketTarget = null;
+        u.marketSlot = null;
         u.gatherSlot = null;
         u.gatherTimer = 0;
         u.gatherDepotId = null;
@@ -1291,6 +1357,8 @@ export default {
       const u = state.units.find((u) => u.id === id);
       if (!u) return;
       if (!target) {
+        u.marketTarget = null;
+        u.marketSlot = null;
         u.target = null;
         u.path = [];
         u.pathIndex = 0;
@@ -1301,6 +1369,8 @@ export default {
       }
       u.attackTarget = null;
       u.attackTimer = 0;
+      u.marketTarget = null;
+      u.marketSlot = null;
       // Приказ идти отменяет рейс за добычей
       stopGather(u);
       let t = { x: clamp(target.x), y: clamp(target.y) };
@@ -1327,6 +1397,8 @@ export default {
       if (!u) return;
       // Точка маршрута тоже отменяет рейс за добычей
       stopGather(u);
+      u.marketTarget = null;
+      u.marketSlot = null;
       let t = { x: clamp(target.x), y: clamp(target.y) };
       const obstacles = collectObstacles(state);
 
@@ -1417,6 +1489,10 @@ export default {
       state.resources.push(resource(x, y, definition));
     },
 
+    ADD_MARKET: (state, { x, y }) => {
+      state.markets.push(market(x, y));
+    },
+
     ADD_UNIT: (
       state,
       {
@@ -1434,6 +1510,43 @@ export default {
     // Фракции сценария: редактор задаёт список целиком
     SET_GROUPS: (state, groups) => {
       state.groups = groups;
+    },
+
+    SET_RELATIONS: (state, relations) => {
+      state.relations = relations;
+    },
+
+    SET_RELATION: (state, { firstId, secondId, relation }) => {
+      state.relations = {
+        ...state.relations,
+        [firstId]: { ...state.relations[firstId], [secondId]: relation },
+        [secondId]: { ...state.relations[secondId], [firstId]: relation },
+      };
+
+      if (relation !== "ally") return;
+
+      state.units.forEach((unit) => {
+        const target = unit.attackTarget
+          ? unit.attackTarget.type === "unit"
+            ? state.units.find((item) => item.id === unit.attackTarget.id)
+            : state.buildings.find((item) => item.id === unit.attackTarget.id)
+          : null;
+        const pairMatches =
+          target &&
+          ((unit.group === firstId && target.group === secondId) ||
+            (unit.group === secondId && target.group === firstId));
+
+        if (!pairMatches) return;
+
+        unit.attackTarget = null;
+        unit.attackTimer = 0;
+        unit.attackSlot = null;
+        unit.repathTimer = 0;
+        unit.target = null;
+        unit.path = [];
+        unit.pathIndex = 0;
+        unit.targetQueue = [];
+      });
     },
 
     // Фракции, которые реально есть на карте: по ним считается победа
@@ -1463,10 +1576,58 @@ export default {
       state.resources = state.resources.filter((item) => item.id !== id);
     },
 
+    REMOVE_MARKET: (state, id) => {
+      state.markets = state.markets.filter((item) => item.id !== id);
+      state.units.forEach((unit) => {
+        if (unit.marketTarget?.id !== id) return;
+        unit.marketTarget = null;
+        unit.marketSlot = null;
+        unit.target = null;
+        unit.path = [];
+        unit.pathIndex = 0;
+        unit.pathPending = false;
+      });
+    },
+
+    SET_MARKET_TARGET: (state, { unitIds, marketId }) => {
+      unitIds.forEach((id) => {
+        const unit = state.units.find((item) => item.id === id);
+        if (!unit) return;
+
+        stopGather(unit);
+        unit.attackTarget = null;
+        unit.attackTimer = 0;
+        unit.attackSlot = null;
+        unit.marketTarget = { id: marketId };
+        unit.marketSlot = null;
+        unit.target = null;
+        unit.path = [];
+        unit.pathIndex = 0;
+        unit.pathPending = false;
+        unit.targetQueue = [];
+        unit.repathTimer = 0;
+      });
+    },
+
+    CLEAR_MARKET_TARGETS: (state, marketId) => {
+      state.units.forEach((unit) => {
+        if (unit.marketTarget?.id !== marketId) return;
+
+        unit.marketTarget = null;
+        unit.marketSlot = null;
+        unit.target = null;
+        unit.path = [];
+        unit.pathIndex = 0;
+        unit.pathPending = false;
+        unit.targetQueue = [];
+      });
+    },
+
     CLEAR_MAP: (state) => {
       state.units = [];
       state.buildings = [];
       state.resources = [];
+      state.markets = [];
       state.fog = {};
     },
 
@@ -1521,6 +1682,7 @@ export default {
 
       commit("CLEAR_MAP");
       commit("SET_GROUPS", scenario.groups);
+      commit("SET_RELATIONS", scenario.relations);
 
       // Создаём юнитов с новыми ID.
       scenario.units.forEach(({ x, y, group, movementType, type }) => {
@@ -1569,6 +1731,10 @@ export default {
         commit("ADD_RESOURCE", { type, x, y });
       });
 
+      scenario.markets.forEach(({ x, y }) => {
+        commit("ADD_MARKET", { x, y });
+      });
+
       // Стартовые ресурсы фракций лежат в их складах: что не влезло - отбрасываем
       scenario.groups.forEach((group) => {
         commit("CREDIT_GROUP_RESOURCES", {
@@ -1589,10 +1755,185 @@ export default {
       dispatch("checkGameResult");
     },
 
+    exchangeAtMarket: (
+      { state, rootState, getters, commit },
+      { marketId, groupId, fromKind, toKind, amount },
+    ) => {
+      const marketExists = state.markets.some((item) => item.id === marketId);
+      const allowedAmounts = [10, 50, 100];
+      const value = Number(amount);
+      const validKind = (kind) => RESOURCE_KINDS.some((item) => item.id === kind);
+
+      if (
+        !marketExists ||
+        rootState.game.activeMarketId !== marketId ||
+        rootState.game.activeMarketGroupId !== groupId ||
+        !allowedAmounts.includes(value) ||
+        !validKind(fromKind) ||
+        !validKind(toKind) ||
+        fromKind === toKind
+      ) {
+        return { error: "Параметры обмена неверны." };
+      }
+
+      if (groupStorages(state.buildings, groupId).length === 0) {
+        return { error: "У этой нации нет склада для хранения ресурсов." };
+      }
+
+      const stock = getters.getGroupStock(groupId);
+      if ((stock[fromKind] ?? 0) < value) {
+        return { error: "Недостаточно ресурсов для обмена." };
+      }
+
+      const received = Math.floor(value * 0.9);
+
+      commit("SPEND_RESOURCES", {
+        group: groupId,
+        cost: { [fromKind]: value },
+        origin: state.markets.find((item) => item.id === marketId).position,
+      });
+      commit("CREDIT_GROUP_RESOURCES", {
+        group: groupId,
+        amounts: { [toKind]: received },
+      });
+
+      return { received };
+    },
+
+    proposeAlliance: ({ state, rootState, commit }, { from, to }) => {
+      if (from === to || rootState.game.buildGroup !== from) return null;
+      if (!state.groups.some((group) => group.id === from)) return null;
+      if (!state.groups.some((group) => group.id === to)) return null;
+      if (state.relations?.[from]?.[to] === "ally") return null;
+
+      const powerOf = (groupId) =>
+        state.units.reduce(
+          (total, unit) =>
+            unit.group === groupId && unit.hp > 0
+              ? total + unit.strength
+              : total,
+          0,
+        );
+
+      const senderPower = powerOf(from);
+      const receiverPower = powerOf(to);
+
+      if (receiverPower < senderPower) {
+        commit("SET_RELATION", {
+          firstId: from,
+          secondId: to,
+          relation: "ally",
+        });
+        commit(
+          "game/ADD_ALLIANCE_NOTIFICATION",
+          { strongerId: from, weakerId: to },
+          { root: true },
+        );
+        commit(
+          "game/REMOVE_ALLIANCE_PROPOSALS_BETWEEN",
+          { firstId: from, secondId: to },
+          { root: true },
+        );
+
+        return { automatic: true };
+      }
+
+      commit(
+        "game/ADD_ALLIANCE_PROPOSAL",
+        { from, to },
+        { root: true },
+      );
+
+      return { pending: true };
+    },
+
+    respondToAlliance: ({ rootState, commit }, { from, to, accept }) => {
+      const hasProposal = rootState.game.pendingAllianceProposals.some(
+        (proposal) => proposal.from === from && proposal.to === to,
+      );
+
+      if (rootState.game.buildGroup !== to || !hasProposal) return false;
+
+      const strengthOf = (groupId) =>
+        rootState.map.units.reduce(
+          (total, unit) =>
+            unit.group === groupId && unit.hp > 0
+              ? total + unit.strength
+              : total,
+          0,
+        );
+      const senderPower = strengthOf(from);
+      const receiverPower = strengthOf(to);
+      const mustAccept = receiverPower < senderPower;
+
+      if (accept || mustAccept) {
+        commit("SET_RELATION", {
+          firstId: from,
+          secondId: to,
+          relation: "ally",
+        });
+
+        if (senderPower > receiverPower) {
+          commit(
+            "game/ADD_ALLIANCE_NOTIFICATION",
+            { strongerId: from, weakerId: to },
+            { root: true },
+          );
+        } else if (receiverPower > senderPower) {
+          commit(
+            "game/ADD_ALLIANCE_NOTIFICATION",
+            { strongerId: to, weakerId: from },
+            { root: true },
+          );
+        }
+      }
+
+      commit(
+        "game/REMOVE_ALLIANCE_PROPOSAL",
+        { from, to },
+        { root: true },
+      );
+
+      return Boolean(accept || mustAccept);
+    },
+
+    declareRivalry: ({ state, rootState, commit }, { from, to }) => {
+      if (from === to || rootState.game.buildGroup !== from) return false;
+
+      const getPower = (groupId) =>
+        state.units.reduce(
+          (total, unit) =>
+            unit.group === groupId && unit.hp > 0
+              ? total + unit.strength
+              : total,
+          0,
+        );
+
+      if (getPower(from) < getPower(to)) return false;
+
+      commit("SET_RELATION", {
+        firstId: from,
+        secondId: to,
+        relation: "enemy",
+      });
+      commit(
+        "game/REMOVE_ALLIANCE_PROPOSALS_BETWEEN",
+        { firstId: from, secondId: to },
+        { root: true },
+      );
+      commit(
+        "game/REMOVE_ALLIANCE_NOTIFICATIONS_BETWEEN",
+        { firstId: from, secondId: to },
+        { root: true },
+      );
+
+      return true;
+    },
+
     moveUnits: ({ state, commit, rootState, dispatch }, dt) => {
       if (rootState.game.isGameOver) return;
       const R = UNIT_RADIUS;
-      // Препятствия кадра: постройки и объекты ресурсов
+      // Препятствия кадра: постройки, объекты ресурсов и рынки
       const B = collectObstacles(state);
       // Бюджет поиска путей на кадр: массовый приказ не подвешивает игру
       let pathBudget = PATH_REQUESTS_PER_FRAME;
@@ -1631,6 +1972,59 @@ export default {
             u.target = null;
             u.targetQueue = [];
             return;
+          }
+        }
+
+        if (u.marketTarget) {
+          const targetMarket = state.markets.find(
+            (item) => item.id === u.marketTarget.id,
+          );
+
+          if (!targetMarket) {
+            commit("CLEAR_MARKET_TARGETS", u.marketTarget.id);
+            return;
+          }
+
+          if (
+            distanceToObject(u.position, targetMarket, "market") <=
+            GATHER_RANGE
+          ) {
+            const marketId = targetMarket.id;
+            const groupId = u.group;
+
+            commit("CLEAR_MARKET_TARGETS", marketId);
+            commit(
+              "game/OPEN_MARKET",
+              { marketId, groupId },
+              { root: true },
+            );
+            return;
+          }
+
+          if ((!u.target || !u.path || u.path.length === 0) && u.repathTimer <= 0) {
+            const visitors = state.units.filter(
+              (other) =>
+                other.id !== u.id &&
+                other.marketTarget?.id === targetMarket.id &&
+                other.marketSlot !== null,
+            );
+            const { path, slot } = buildAttackPath(
+              u.position,
+              targetMarket,
+              B,
+              u.movementType,
+              "market",
+              {
+                slots: Math.max(ATTACK_SLOTS, visitors.length + 1),
+                occupied: visitors.map((other) => other.marketSlot),
+              },
+            );
+
+            u.path = path;
+            u.pathIndex = 0;
+            u.marketSlot = slot;
+            u.target = path.length > 0 ? path[path.length - 1] : null;
+            u.repathTimer = path.length > 0 ? 0 : REPATH_DELAY;
           }
         }
 
@@ -1760,6 +2154,21 @@ export default {
 
         if (u.attackTarget) {
           const target = getAttackTarget(u);
+
+          if (
+            target &&
+            state.relations?.[u.group]?.[target.group] !== "enemy"
+          ) {
+            u.attackTarget = null;
+            u.attackTimer = 0;
+            u.attackSlot = null;
+            u.repathTimer = 0;
+            u.target = null;
+            u.path = [];
+            u.pathIndex = 0;
+            u.targetQueue = [];
+            return;
+          }
 
           if (!target || target.hp <= 0) {
             u.attackTarget = null;

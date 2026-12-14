@@ -11,6 +11,7 @@ import {
 import { useIsoMath } from "@/composables/useIsoMath";
 
 const { screenToWorld } = useIsoMath();
+let nextAllianceNotificationId = 1;
 
 const RAD = (ISO_ROTATION_DEG * Math.PI) / 180;
 const ISO_COS = Math.cos(RAD);
@@ -37,6 +38,8 @@ export default {
     selectedBuildingId: null,
     // Выбранный объект с ресурсами (клик по лесу, камню, руде или золоту)
     selectedResourceId: null,
+    activeMarketId: null,
+    activeMarketGroupId: null,
     // Зажатые клавиши камеры
     keys: {
       w: false,
@@ -70,6 +73,8 @@ export default {
     isGameOver: false,
     winnerGroup: null,
     isDraw: false,
+    pendingAllianceProposals: [],
+    allianceNotifications: [],
     victoryCondition: {
       type: "annihilation",
       targetGold: 1000,
@@ -183,6 +188,16 @@ export default {
       state.pendingScenario = scenario;
     },
 
+    OPEN_MARKET: (state, { marketId, groupId }) => {
+      state.activeMarketId = marketId;
+      state.activeMarketGroupId = groupId;
+    },
+
+    CLOSE_MARKET: (state) => {
+      state.activeMarketId = null;
+      state.activeMarketGroupId = null;
+    },
+
     SET_KEY: (state, { key, pressed }) => {
       if (key in state.keys) state.keys[key] = pressed;
     },
@@ -222,6 +237,8 @@ export default {
       state.selectedUnitIds = [];
       state.selectedBuildingId = null;
       state.selectedResourceId = null;
+      state.activeMarketId = null;
+      state.activeMarketGroupId = null;
       state.focusedUnitId = null;
 
       state.buildType = null;
@@ -238,6 +255,8 @@ export default {
       state.isGameOver = false;
       state.winnerGroup = null;
       state.isDraw = false;
+      state.pendingAllianceProposals = [];
+      state.allianceNotifications = [];
 
       Object.keys(state.keys).forEach((key) => {
         state.keys[key] = false;
@@ -273,6 +292,58 @@ export default {
       state.victoryCondition = {
         ...condition,
       };
+    },
+
+    ADD_ALLIANCE_PROPOSAL: (state, proposal) => {
+      const exists = state.pendingAllianceProposals.some(
+        (item) => item.from === proposal.from && item.to === proposal.to,
+      );
+
+      if (!exists) state.pendingAllianceProposals.push(proposal);
+    },
+
+    REMOVE_ALLIANCE_PROPOSAL: (state, { from, to }) => {
+      state.pendingAllianceProposals = state.pendingAllianceProposals.filter(
+        (item) => item.from !== from || item.to !== to,
+      );
+    },
+
+    REMOVE_ALLIANCE_PROPOSALS_BETWEEN: (state, { firstId, secondId }) => {
+      state.pendingAllianceProposals = state.pendingAllianceProposals.filter(
+        (item) =>
+          !(
+            (item.from === firstId && item.to === secondId) ||
+            (item.from === secondId && item.to === firstId)
+          ),
+      );
+    },
+
+    ADD_ALLIANCE_NOTIFICATION: (state, notification) => {
+      state.allianceNotifications.push({
+        ...notification,
+        id: nextAllianceNotificationId++,
+      });
+    },
+
+    REMOVE_ALLIANCE_NOTIFICATION: (state, id) => {
+      state.allianceNotifications = state.allianceNotifications.filter(
+        (notification) => notification.id !== id,
+      );
+    },
+
+    REMOVE_ALLIANCE_NOTIFICATIONS_BETWEEN: (
+      state,
+      { firstId, secondId },
+    ) => {
+      state.allianceNotifications = state.allianceNotifications.filter(
+        (notification) =>
+          !(
+            (notification.strongerId === firstId &&
+              notification.weakerId === secondId) ||
+            (notification.strongerId === secondId &&
+              notification.weakerId === firstId)
+          ),
+      );
     },
   },
   actions: {

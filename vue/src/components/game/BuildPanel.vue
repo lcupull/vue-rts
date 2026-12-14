@@ -14,6 +14,9 @@
         @click.stop="() => store.dispatch('events/setBuildGroup', g.id)"
       ></button>
     </div>
+    <div class="build-panel__team-label">
+      Команда: {{ store.getters["map/groupInfo"](buildGroup).label }}
+    </div>
 
     <div class="build-panel__stock">
       <span
@@ -60,6 +63,8 @@
         2×1
       </button>
     </div>
+
+    <DiplomacyPanel />
   </div>
 </template>
 
@@ -73,6 +78,7 @@ import {
   RESOURCE_KINDS,
 } from "@/config/game";
 import { costLabel } from "@/utils/economy";
+import DiplomacyPanel from "./DiplomacyPanel.vue";
 
 const store = useStore();
 const types = BUILDING_TYPES;
@@ -145,6 +151,9 @@ const onPick = (type) => store.dispatch("events/pickBuilding", type);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
   font-family:
     -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  max-height: calc(100vh - 120px);
+  overflow-x: hidden;
+  overflow-y: auto;
 
   &__title {
     margin-bottom: 8px;
@@ -158,6 +167,12 @@ const onPick = (type) => store.dispatch("events/pickBuilding", type);
     flex-wrap: wrap;
     gap: 6px;
     margin-bottom: 8px;
+  }
+
+  &__team-label {
+    margin: -3px 0 8px;
+    color: #b8b8b8;
+    font-size: 0.78em;
   }
 
   &__group {

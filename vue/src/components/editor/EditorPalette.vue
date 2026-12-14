@@ -23,7 +23,7 @@
     </div>
 
     <div class="editor-palette__section">
-      <div class="editor-palette__title">Фракция</div>
+      <div class="editor-palette__title">Нация</div>
       <div class="editor-palette__row">
         <button
           v-for="group in groups"
@@ -136,6 +136,7 @@ import { computed } from "vue";
 import { useStore } from "vuex";
 import {
   BUILDING_TYPES,
+  MARKET_DEFINITION,
   MOVEMENT_TYPES,
   RESOURCE_TYPES,
   TERRAIN_COLORS,
@@ -159,7 +160,7 @@ const MOVEMENT_OPTIONS = [
 
 const units = Object.values(UNIT_TYPES);
 const buildings = BUILDING_TYPES;
-const resources = RESOURCE_TYPES;
+const resources = [...RESOURCE_TYPES, MARKET_DEFINITION];
 
 const tool = computed(() => store.state.editor.tool);
 const terrainType = computed(() => store.state.editor.terrainType);

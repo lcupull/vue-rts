@@ -31,7 +31,7 @@
   <Teleport to="body">
     <div v-if="isGameOver" class="game-result-overlay">
       <div class="game-result-overlay__panel">
-        <h2 v-if="!isDraw">Победила группа: {{ winnerGroup }}</h2>
+        <h2 v-if="!isDraw">Победила нация: {{ winnerNation }}</h2>
         <h2 v-else>Ничья!</h2>
 
         <p>Матч завершён</p>
@@ -52,6 +52,7 @@ import { useStore } from "vuex";
 import UnitItem from "./UnitItem.vue";
 import BuildingItem from "./BuildingItem.vue";
 import ResourceItem from "./ResourceItem.vue";
+import MarketItem from "./MarketItem.vue";
 import {
   GRID_STEP,
   ISO_ROTATION_DEG,
@@ -72,6 +73,7 @@ const { mapSize } = useWorldSize();
 const units = computed(() => store.state.map.units);
 const buildings = computed(() => store.state.map.buildings);
 const resources = computed(() => store.state.map.resources);
+const markets = computed(() => store.state.map.markets);
 
 const activeFog = computed(() => {
   const groupId = String(store.state.game.buildGroup ?? "group1");
@@ -82,6 +84,7 @@ const activeFog = computed(() => {
       explored: {},
       discoveredBuildings: {},
       discoveredResources: {},
+      discoveredMarkets: {},
     }
   );
 });
@@ -100,6 +103,11 @@ const isOwnObject = (object) =>
 
 const isGameOver = computed(() => store.state.game.isGameOver);
 const winnerGroup = computed(() => store.state.game.winnerGroup);
+const winnerNation = computed(() => {
+  if (!winnerGroup.value) return "";
+
+  return store.getters["map/groupInfo"](winnerGroup.value)?.label ?? winnerGroup.value;
+});
 const isDraw = computed(() => store.state.game.isDraw);
 
 const emit = defineEmits(["back-to-menu"]);
@@ -107,6 +115,7 @@ const emit = defineEmits(["back-to-menu"]);
 // Компонент отрисовки по виду объекта
 const DRAWABLES = {
   resource: ResourceItem,
+  market: MarketItem,
   building: BuildingItem,
   unit: UnitItem,
 };
@@ -127,6 +136,7 @@ const toDrawable = (kind, object) => ({
 const drawables = computed(() => {
   const visibleBuildings = [];
   const visibleResources = [];
+  const visibleMarkets = [];
 
   // Свои здания всегда видны.
   // Вражеские здания видны сейчас либо остаются в памяти.
@@ -165,6 +175,17 @@ const drawables = computed(() => {
     visibleResources.push(remembered);
   }
 
+  for (const market of markets.value) {
+    if (isPositionVisible(market.position)) visibleMarkets.push(market);
+  }
+
+  for (const remembered of Object.values(
+    activeFog.value.discoveredMarkets ?? {},
+  )) {
+    if (isPositionVisible(remembered.position)) continue;
+    visibleMarkets.push(remembered);
+  }
+
   // Свои юниты всегда видны, вражеские только в текущем обзоре.
   const visibleUnits = units.value.filter(
     (unit) => isOwnObject(unit) || isPositionVisible(unit.position),
@@ -172,6 +193,7 @@ const drawables = computed(() => {
 
   return [
     ...visibleResources.map((item) => toDrawable("resource", item)),
+    ...visibleMarkets.map((item) => toDrawable("market", item)),
     ...visibleBuildings.map((item) => toDrawable("building", item)),
     ...visibleUnits.map((item) => toDrawable("unit", item)),
   ].sort((a, b) => a.depth - b.depth);
