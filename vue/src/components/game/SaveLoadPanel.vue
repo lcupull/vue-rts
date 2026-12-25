@@ -50,7 +50,7 @@ defineProps({
   visible: { type: Boolean, default: false },
 });
 
-defineEmits(["close"]);
+const emit = defineEmits(["close"]);
 
 const store = useStore();
 const isSaving = ref(false);
@@ -58,32 +58,43 @@ const isLoading = ref(false);
 
 const slots = computed(() => store.getters["save/getAllSlots"] || []);
 
-const saveToSlot = async (index) => {
+// убрал async/await, добавил catch
+const saveToSlot = (index) => {
   isSaving.value = true;
-  try {
-    await store.dispatch("save/saveGame", index);
-  } finally {
-    isSaving.value = false;
-  }
+  store.dispatch("save/saveGame", index)
+    .catch((error) => {
+      console.error("Ошибка сохранения:", error);
+    })
+    .finally(() => {
+      isSaving.value = false;
+    });
 };
 
-const loadFromSlot = async (index) => {
+
+// убрал async/await, заменил на .catch и .then
+const loadFromSlot = (index) => {
   isLoading.value = true;
-  try {
-    const success = await store.dispatch("save/loadGame", index);
-    if (success) {
-      setTimeout(() => {
-        // Закрытие панели после успешной загрузки
-      }, 100);
-    }
-  } finally {
-    isLoading.value = false;
-  }
+  store.dispatch("save/loadGame", index)
+    .then((success) => {
+      if (success) {
+        emit('close'); // теперь просто закрываю панель после успешной загрузки без таймаута
+      }
+    })
+    .catch((error) => {
+      console.error("Ошибка загрузки:", error);
+    })
+    .finally(() => {
+      isLoading.value = false;
+    });
 };
 
-const deleteSlot = async (index) => {
+// удалил async/await, добавил .catch, чтобы ловить ошибки 
+const deleteSlot = (index) => {
   if (confirm(`Удалить сохранение в слоте ${index + 1}?`)) {
-    await store.dispatch("save/deleteSave", index);
+    store.dispatch("save/deleteSave", index)
+      .catch((error) => {
+        console.error("Ошибка удаления:", error);
+      });
   }
 };
 
